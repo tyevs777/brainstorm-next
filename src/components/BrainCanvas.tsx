@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useCallback, useState } from "react";
 import { useBrainStore } from "@/store/brainStore";
-import type { BrainNode } from "@/types";
+import type { BrainNode, BrainNodePosition } from "@/types";
 import { v4 as uuid } from "uuid";
 import NodeTooltip from "./NodeTooltip";
 import StrandPanel from "./StrandPanel";
@@ -19,25 +19,50 @@ const NODE_RADIUS: Record<string, number> = {
 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; alpha: number; }
+interface CanvasPointer { x: number; y: number; }
+interface PinchGesture { distance: number; zoom: number; worldX: number; worldY: number; }
+interface DragGesture {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  moved: boolean;
+  nodeId?: string;
+  panStart?: { mx: number; my: number; px: number; py: number };
+}
 
 export default function BrainCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animRef   = useRef<number>(0);
   const particles = useRef<Particle[]>([]);
 
-  const { nodes, edges, updateNode, addNode, addEdge, panX, panY, zoom, setPan, setZoom } = useBrainStore();
-  const nodesRef = useRef(nodes);
-  const edgesRef = useRef(edges);
-  nodesRef.current = nodes;
-  edgesRef.current = edges;
+  const updateNode = useBrainStore((state) => state.updateNode);
+  const updateNodePositions = useBrainStore((state) => state.updateNodePositions);
+  const addNode = useBrainStore((state) => state.addNode);
+  const addEdge = useBrainStore((state) => state.addEdge);
+  const beginHistoryTransaction = useBrainStore((state) => state.beginHistoryTransaction);
+  const endHistoryTransaction = useBrainStore((state) => state.endHistoryTransaction);
+  const setPan = useBrainStore((state) => state.setPan);
+  const setZoom = useBrainStore((state) => state.setZoom);
+  const initialState = useBrainStore.getState();
+  const nodesRef = useRef(initialState.nodes);
+  const edgesRef = useRef(initialState.edges);
 
   const [hoveredNode, setHoveredNode] = useState<BrainNode | null>(null);
+  const hoveredNodeRef = useRef(hoveredNode);
+  hoveredNodeRef.current = hoveredNode;
   const [tooltipPos,  setTooltipPos]  = useState({ x: 0, y: 0 });
   const [panelNode,   setPanelNode]   = useState<BrainNode | null>(null);
 
-  const panRef  = useRef({ x: panX, y: panY });
-  const zoomRef = useRef(zoom);
-  const dragging = useRef<{ nodeId?: string; panStart?: { mx: number; my: number; px: number; py: number } } | null>(null);
+  const panRef  = useRef({ x: initialState.panX, y: initialState.panY });
+  const zoomRef = useRef(initialState.zoom);
+  const dragging = useRef<DragGesture | null>(null);
+  const activePointers = useRef(new Map<number, CanvasPointer>());
+  const pinch = useRef<PinchGesture | null>(null);
+
+  useEffect(() => useBrainStore.subscribe((state, previousState) => {
+    if (state.nodes !== previousState.nodes) nodesRef.current = state.nodes;
+    if (state.edges !== previousState.edges) edgesRef.current = state.edges;
+  }), []);
 
   /* ── Init particles ── */
   useEffect(() => {
@@ -54,9 +79,12 @@ export default function BrainCanvas() {
   const tickPhysics = useCallback(() => {
     const ns = nodesRef.current;
     if (ns.length === 0) return;
+    const nodesById = new Map(ns.map((node) => [node.id, node] as const));
+    const core = ns.find((node) => node.type === "core");
+    const positions: BrainNodePosition[] = [];
 
     ns.forEach((n) => {
-      if (n.type === "core") return;
+      if (n.type === "core" || n.id === dragging.current?.nodeId) return;
       let fx = 0, fy = 0;
 
       // Repulsion
@@ -70,7 +98,7 @@ export default function BrainCanvas() {
       });
 
       // Spring toward parent
-      const parent = ns.find((p) => p.id === n.parent_id) ?? ns.find((p) => p.type === "core");
+      const parent = (n.parent_id && nodesById.get(n.parent_id)) ?? core;
       if (parent) {
         const ideal = n.type === "audience" ? 220 : 180;
         const dx = n.x - parent.x, dy = n.y - parent.y;
@@ -82,9 +110,10 @@ export default function BrainCanvas() {
 
       const vx = (n.vx + fx * 0.016) * 0.88;
       const vy = (n.vy + fy * 0.016) * 0.88;
-      updateNode(n.id, { x: n.x + vx, y: n.y + vy, vx, vy });
+      positions.push({ id: n.id, x: n.x + vx, y: n.y + vy, vx, vy });
     });
-  }, [updateNode]);
+    updateNodePositions(positions);
+  }, [updateNodePositions]);
 
   /* ── Draw ── */
   const draw = useCallback(() => {
@@ -118,10 +147,13 @@ export default function BrainCanvas() {
     ctx.translate(W / 2 + px, H / 2 + py);
     ctx.scale(z, z);
 
+    const nodes = nodesRef.current;
+    const nodesById = new Map(nodes.map((node) => [node.id, node] as const));
+
     // Edges
     edgesRef.current.forEach((e) => {
-      const a = nodesRef.current.find((n) => n.id === e.from);
-      const b = nodesRef.current.find((n) => n.id === e.to);
+      const a = nodesById.get(e.from);
+      const b = nodesById.get(e.to);
       if (!a || !b) return;
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 40;
       ctx.beginPath();
@@ -135,7 +167,7 @@ export default function BrainCanvas() {
     });
 
     // Nodes
-    nodesRef.current.forEach((n) => {
+    nodes.forEach((n) => {
       const r = NODE_RADIUS[n.type] ?? 16;
       const color = NODE_COLORS[n.type] ?? "#7c6fff";
       const isHov = hoveredNode?.id === n.id;
@@ -208,6 +240,7 @@ export default function BrainCanvas() {
       if (!c) return;
       c.width = window.innerWidth;
       c.height = window.innerHeight;
+      if (hoveredNodeRef.current) showNodeTooltip(hoveredNodeRef.current);
     };
     resize();
     window.addEventListener("resize", resize);
@@ -215,13 +248,14 @@ export default function BrainCanvas() {
   }, []);
 
   /* ── Helpers ── */
-  function nodeAt(mx: number, my: number) {
+  function nodeAt(mx: number, my: number, touch = false) {
     const canvas = canvasRef.current!;
     const W = canvas.width, H = canvas.height;
     const cx = (mx - W / 2 - panRef.current.x) / zoomRef.current;
     const cy = (my - H / 2 - panRef.current.y) / zoomRef.current;
     return nodesRef.current.find((n) => {
-      const r = (NODE_RADIUS[n.type] ?? 16) + 4;
+      const radius = NODE_RADIUS[n.type] ?? 16;
+      const r = touch ? Math.max(22, radius + 8) : radius + 4;
       return Math.hypot(n.x - cx, n.y - cy) < r;
     }) ?? null;
   }
@@ -235,51 +269,138 @@ export default function BrainCanvas() {
     };
   }
 
-  /* ── Mouse events ── */
-  function onMouseDown(e: React.MouseEvent) {
-    const node = nodeAt(e.clientX, e.clientY);
-    if (node) {
-      dragging.current = { nodeId: node.id };
-    } else {
-      dragging.current = { panStart: { mx: e.clientX, my: e.clientY, px: panRef.current.x, py: panRef.current.y } };
-    }
+  function showNodeTooltip(node: BrainNode) {
+    const pos = nodeScreenPos(node);
+    const radius = (NODE_RADIUS[node.type] ?? 16) * zoomRef.current;
+    const width = 190;
+    const height = 160;
+    setTooltipPos({
+      x: Math.max(8, Math.min(pos.x + radius + 8, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(pos.y - 20, window.innerHeight - height - 8)),
+    });
   }
 
-  function onMouseMove(e: React.MouseEvent) {
-    if (!dragging.current) {
-      const node = nodeAt(e.clientX, e.clientY);
-      setHoveredNode(node);
-      if (node) {
-        const pos = nodeScreenPos(node);
-        const r = (NODE_RADIUS[node.type] ?? 16) * zoomRef.current;
-        setTooltipPos({ x: pos.x + r + 8, y: pos.y - 20 });
-      }
+  /* ── Pointer events ── */
+  function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.current.size >= 2) {
+      if (dragging.current?.nodeId) endHistoryTransaction();
+      dragging.current = null;
+      setHoveredNode(null);
+      const [first, second] = Array.from(activePointers.current.values());
+      const midpoint = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+      const canvas = canvasRef.current!;
+      const distance = Math.hypot(first.x - second.x, first.y - second.y) || 1;
+      pinch.current = {
+        distance,
+        zoom: zoomRef.current,
+        worldX: (midpoint.x - canvas.width / 2 - panRef.current.x) / zoomRef.current,
+        worldY: (midpoint.y - canvas.height / 2 - panRef.current.y) / zoomRef.current,
+      };
       return;
     }
 
-    if (dragging.current.nodeId) {
+    const node = nodeAt(e.clientX, e.clientY, e.pointerType === "touch");
+    if (node) {
+      beginHistoryTransaction();
+      dragging.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+        nodeId: node.id,
+      };
+    } else {
+      if (e.pointerType === "touch") setHoveredNode(null);
+      dragging.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+        panStart: { mx: e.clientX, my: e.clientY, px: panRef.current.x, py: panRef.current.y },
+      };
+    }
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (activePointers.current.has(e.pointerId)) {
+      activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (pinch.current && activePointers.current.size >= 2) {
+      const [first, second] = Array.from(activePointers.current.values());
+      const midpoint = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+      const canvas = canvasRef.current!;
+      const distance = Math.hypot(first.x - second.x, first.y - second.y);
+      const nextZoom = Math.min(3, Math.max(0.3, pinch.current.zoom * distance / pinch.current.distance));
+      const nextPanX = midpoint.x - canvas.width / 2 - pinch.current.worldX * nextZoom;
+      const nextPanY = midpoint.y - canvas.height / 2 - pinch.current.worldY * nextZoom;
+      zoomRef.current = nextZoom;
+      panRef.current = { x: nextPanX, y: nextPanY };
+      setZoom(nextZoom);
+      setPan(nextPanX, nextPanY);
+      return;
+    }
+
+    const gesture = dragging.current;
+    if (gesture?.pointerId === e.pointerId && gesture.nodeId) {
+      if (!gesture.moved && Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) < 4) return;
+      gesture.moved = true;
       const canvas = canvasRef.current!;
       const W = canvas.width, H = canvas.height;
       const cx = (e.clientX - W / 2 - panRef.current.x) / zoomRef.current;
       const cy = (e.clientY - H / 2 - panRef.current.y) / zoomRef.current;
-      updateNode(dragging.current.nodeId, { x: cx, y: cy, vx: 0, vy: 0 });
-    } else if (dragging.current.panStart) {
-      const { mx, my, px, py } = dragging.current.panStart;
+      updateNode(gesture.nodeId, { x: cx, y: cy, vx: 0, vy: 0 });
+    } else if (gesture?.pointerId === e.pointerId && gesture.panStart) {
+      gesture.moved = gesture.moved ||
+        Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) >= 4;
+      const { mx, my, px, py } = gesture.panStart;
       const nx = px + (e.clientX - mx);
       const ny = py + (e.clientY - my);
       panRef.current = { x: nx, y: ny };
       setPan(nx, ny);
+    } else if (e.pointerType === "mouse") {
+      const node = nodeAt(e.clientX, e.clientY);
+      setHoveredNode(node);
+      if (node) showNodeTooltip(node);
     }
   }
 
-  function onMouseUp() { dragging.current = null; }
+  function onPointerUp(e: React.PointerEvent<HTMLCanvasElement>, canceled = false) {
+    const gesture = dragging.current;
+    if (pinch.current) {
+      activePointers.current.delete(e.pointerId);
+      if (activePointers.current.size < 2) pinch.current = null;
+      dragging.current = null;
+      return;
+    }
+    if (gesture?.pointerId === e.pointerId) {
+      if (gesture.nodeId) {
+        endHistoryTransaction();
+        if (!canceled && e.pointerType === "touch" && !gesture.moved) {
+          const node = nodesRef.current.find((candidate) => candidate.id === gesture.nodeId);
+          if (node) {
+            setHoveredNode(node);
+            showNodeTooltip(node);
+          }
+        }
+      }
+      dragging.current = null;
+    }
+    activePointers.current.delete(e.pointerId);
+  }
 
-  function onMouseLeave() {
-    dragging.current = null;
-    setHoveredNode(null);
+  function onPointerLeave(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (e.pointerType === "mouse" && !dragging.current && !pinch.current) {
+      setHoveredNode(null);
+    }
   }
 
   function onWheel(e: React.WheelEvent) {
+    e.preventDefault();
     const nz = Math.min(3, Math.max(0.3, zoomRef.current - e.deltaY * 0.001));
     zoomRef.current = nz;
     setZoom(nz);
@@ -294,6 +415,7 @@ export default function BrainCanvas() {
 
   function handleFork(node: BrainNode) {
     const id = uuid();
+    beginHistoryTransaction();
     addNode({
       id, label: `${node.label} (fork)`,
       type: "fork",
@@ -303,6 +425,7 @@ export default function BrainCanvas() {
       comments: [],
     });
     addEdge({ id: uuid(), from: node.id, to: id, strength: 0.8, dashed: true });
+    endHistoryTransaction();
     setHoveredNode(null);
   }
 
@@ -315,11 +438,12 @@ export default function BrainCanvas() {
     <>
       <canvas
         ref={canvasRef}
-        className="fixed inset-0 cursor-crosshair"
-        onMouseDown={onMouseDown}
-        onMouseMove={onMouseMove}
-        onMouseUp={onMouseUp}
-        onMouseLeave={onMouseLeave}
+        className="fixed inset-0 cursor-crosshair touch-none"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={(event) => onPointerUp(event, true)}
+        onPointerLeave={onPointerLeave}
         onWheel={onWheel}
       />
 

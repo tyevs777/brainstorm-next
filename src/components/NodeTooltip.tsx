@@ -27,19 +27,19 @@ export default function NodeTooltip({ node, x, y, onEdit, onFork, onNotes, onClo
       <div className="flex flex-col gap-1">
         <button
           onClick={() => onEdit(node)}
-          className="text-left text-xs px-2 py-1.5 rounded-lg hover:bg-white/10 transition-colors text-[#a0a0cc]"
+          className="min-h-11 text-left text-xs px-2 py-1.5 rounded-lg hover:bg-white/10 transition-colors text-[#a0a0cc]"
         >
           ✏️ Edit
         </button>
         <button
           onClick={() => onFork(node)}
-          className="text-left text-xs px-2 py-1.5 rounded-lg hover:bg-white/10 transition-colors text-[#a0a0cc]"
+          className="min-h-11 text-left text-xs px-2 py-1.5 rounded-lg hover:bg-white/10 transition-colors text-[#a0a0cc]"
         >
           🍴 Fork
         </button>
         <button
           onClick={() => onNotes(node)}
-          className="text-left text-xs px-2 py-1.5 rounded-lg hover:bg-white/10 transition-colors text-[#a0a0cc]"
+          className="min-h-11 text-left text-xs px-2 py-1.5 rounded-lg hover:bg-white/10 transition-colors text-[#a0a0cc]"
         >
           💬 Notes {node.comments.length > 0 && <span className="ml-1 text-pink-400">({node.comments.length})</span>}
         </button>
