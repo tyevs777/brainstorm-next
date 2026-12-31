@@ -48,3 +48,15 @@ policies have been re-verified.
 - Run `npm test` for deterministic analysis unit tests.
 - Run `npm run build` for the production build.
 - Run `npm exec -- tsc --noEmit` for TypeScript validation.
+
+## Project docs and follow-up
+
+The [project Wiki](https://github.com/tyevs777/brainstorm-next/wiki) contains
+the development, architecture, and operations handbook. Collaboration readiness
+work is tracked in [#2](https://github.com/tyevs777/brainstorm-next/issues/2),
+[#3](https://github.com/tyevs777/brainstorm-next/issues/3),
+[#4](https://github.com/tyevs777/brainstorm-next/issues/4),
+[#5](https://github.com/tyevs777/brainstorm-next/issues/5), and
+[#6](https://github.com/tyevs777/brainstorm-next/issues/6), with the working
+roadmap in the [BrainStorm Roadmap Project](https://github.com/users/tyevs777/projects/1)
+(private to its owner).
