@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, use } from "react";
+import { useEffect, use, useState } from "react";
 import { useBrainStore } from "@/store/brainStore";
 
 const BrainCanvas = dynamic(() => import("@/components/BrainCanvas"), { ssr: false });
@@ -11,12 +11,27 @@ interface Props {
 
 export default function SharePage({ params }: Props) {
   const { id } = use(params);
-  const { nodes, setNodes, setEdges, setIdeaTitle } = useBrainStore();
+  const hasNodes = useBrainStore((state) => state.nodes.length > 0);
+  const setNodes = useBrainStore((state) => state.setNodes);
+  const setEdges = useBrainStore((state) => state.setEdges);
+  const setIdeaTitle = useBrainStore((state) => state.setIdeaTitle);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     async function load() {
+      setNodes([]);
+      setEdges([]);
+      setLoadError("");
       const res = await fetch(`/api/brainstorms/${id}`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        let message = "Unable to load this shared brainstorm.";
+        try {
+          const body = await res.json();
+          message = body.error || message;
+        } catch {}
+        setLoadError(message);
+        return;
+      }
       const data = await res.json();
       setIdeaTitle(data.title ?? "");
       if (data.nodes) setNodes(data.nodes.map((n: Record<string, unknown>) => ({
@@ -34,7 +49,14 @@ export default function SharePage({ params }: Props) {
     load();
   }, [id, setNodes, setEdges, setIdeaTitle]);
 
-  if (nodes.length === 0) {
+  if (!hasNodes) {
+    if (loadError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center px-6">
+          <p className="text-red-400 text-sm text-center">{loadError}</p>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center">
         <p className="text-[#555577] text-sm">Loading shared brain…</p>

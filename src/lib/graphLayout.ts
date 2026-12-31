@@ -72,5 +72,21 @@ export function buildGraphFromAnswers(answers: GrillAnswers, title: string): {
     edges.push({ id: uuid(), from: coreId, to: id, strength: 0.4, dashed: true });
   }
 
+  if (answers.constraints?.trim()) {
+    const id = uuid();
+    nodes.push({
+      id,
+      label: `⚠️ ${answers.constraints.trim()}`,
+      type: "note",
+      x: 260,
+      y: -260,
+      vx: 0,
+      vy: 0,
+      parent_id: coreId,
+      comments: [],
+    });
+    edges.push({ id: uuid(), from: coreId, to: id, strength: 0.4, dashed: true });
+  }
+
   return { nodes, edges };
 }

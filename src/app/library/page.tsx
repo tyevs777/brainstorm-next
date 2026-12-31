@@ -30,6 +30,7 @@ export default function LibraryPage() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string[]>([]);
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [sort, setSort] = useState("newest");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -62,31 +63,70 @@ export default function LibraryPage() {
         typeFilter.some((t) => (s.answers.ideaType as string | undefined) === t)
       );
     }
+    if (tagFilter.length > 0) {
+      list = list.filter((s) => {
+        const tags = ((s.answers as Record<string, unknown>).tags as string[] | undefined) ?? [];
+        return tagFilter.every((tag) => tags.includes(tag));
+      });
+    }
     if (sort === "newest") list.sort((a, b) => b.created_at.localeCompare(a.created_at));
     else if (sort === "oldest") list.sort((a, b) => a.created_at.localeCompare(b.created_at));
     else if (sort === "nodes") list.sort((a, b) => (b.nodes?.[0]?.count ?? 0) - (a.nodes?.[0]?.count ?? 0));
     else if (sort === "az") list.sort((a, b) => a.title.localeCompare(b.title));
     setFiltered(list);
-  }, [storms, search, typeFilter, sort]);
+  }, [storms, search, typeFilter, tagFilter, sort]);
 
   function toggleType(t: string) {
     setTypeFilter((prev) => prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]);
   }
 
+  function toggleTag(tag: string) {
+    setTagFilter((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+    );
+  }
+
+  const availableTags = Array.from(
+    new Set(
+      storms.flatMap((storm) =>
+        (((storm.answers as Record<string, unknown>).tags as string[] | undefined) ?? [])
+      )
+    )
+  ).sort();
+
   async function handleDelete(id: string, e: React.MouseEvent) {
     e.stopPropagation();
     if (!confirm("Delete this brainstorm?")) return;
-    await fetch(`/api/brainstorms/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/brainstorms/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      let message = "Failed to delete.";
+      try {
+        const body = await res.json();
+        message = body.error || message;
+      } catch {}
+      setError(message);
+      return;
+    }
     setStorms((prev) => prev.filter((s) => s.id !== id));
   }
 
   async function handleRename(id: string) {
     if (!editTitle.trim()) { setEditingId(null); return; }
-    await fetch(`/api/brainstorms/${id}`, {
+    const res = await fetch(`/api/brainstorms/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: editTitle.trim() }),
     });
+    if (!res.ok) {
+      let message = "Failed to rename.";
+      try {
+        const body = await res.json();
+        message = body.error || message;
+      } catch {}
+      setError(message);
+      setEditingId(null);
+      return;
+    }
     setStorms((prev) => prev.map((s) => s.id === id ? { ...s, title: editTitle.trim() } : s));
     setEditingId(null);
   }
@@ -149,6 +189,21 @@ export default function LibraryPage() {
           </button>
         ))}
       </div>
+
+      {availableTags.length > 0 && (
+        <div className="mb-6 flex flex-wrap gap-2" aria-label="Tag filters">
+          {availableTags.map((tag) => (
+            <button
+              type="button"
+              key={tag}
+              onClick={() => toggleTag(tag)}
+              className={`chip text-xs ${tagFilter.includes(tag) ? "selected" : ""}`}
+            >
+              #{tag}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Grid */}
       {loading && <p className="text-[#555577] text-sm">Loading…</p>}

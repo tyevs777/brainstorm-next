@@ -13,6 +13,8 @@ export interface BrainNode {
   data?: Record<string, unknown>;
 }
 
+export type BrainNodePosition = Pick<BrainNode, "id" | "x" | "y" | "vx" | "vy">;
+
 export interface BrainEdge {
   id: string;
   from: string;
@@ -40,6 +42,8 @@ export interface GrillAnswers {
   features?: string[];
   timeline?: string;
   northStar?: string;
+  constraints?: string;
+  tags?: string[];
 }
 
 export interface QuestionOption {

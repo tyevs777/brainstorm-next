@@ -9,8 +9,17 @@ import type { GrillAnswers } from "@/types";
 
 export default function GrillPage() {
   const router = useRouter();
-  const { answers, setAnswer, setIdeaTitle, ideaTitle, setNodes, setEdges } = useBrainStore();
-  const [step, setStep] = useState(0); // 0 = title input, 1-6 = questions
+  const {
+    answers,
+    setAnswer,
+    setIdeaTitle,
+    ideaTitle,
+    setNodes,
+    setEdges,
+    grillStep,
+    setGrillStep,
+  } = useBrainStore();
+  const [step, setStep] = useState(grillStep); // 0 = title input, 1-6 = questions
   const [direction, setDirection] = useState(1);
 
   const q = GRILL_QUESTIONS[step - 1];
@@ -19,7 +28,9 @@ export default function GrillPage() {
   function next() {
     if (step < totalSteps - 1) {
       setDirection(1);
-      setStep((s) => s + 1);
+      const nextStep = step + 1;
+      setStep(nextStep);
+      setGrillStep(nextStep);
     } else {
       finish();
     }
@@ -28,7 +39,9 @@ export default function GrillPage() {
   function back() {
     if (step > 0) {
       setDirection(-1);
-      setStep((s) => s - 1);
+      const nextStep = step - 1;
+      setStep(nextStep);
+      setGrillStep(nextStep);
     } else {
       router.push("/");
     }
@@ -57,6 +70,51 @@ export default function GrillPage() {
   }
 
   const progress = (step / (totalSteps - 1)) * 100;
+  const templates = [
+    {
+      label: "SaaS",
+      emoji: "⚙️",
+      title: "New SaaS product",
+      answers: {
+        ideaType: "saas",
+        audience: ["smb", "teams"],
+        techLevel: "fullstack",
+        features: ["auth", "analytics", "payments"],
+        northStar: "revenue",
+      } as Partial<GrillAnswers>,
+    },
+    {
+      label: "Community",
+      emoji: "👥",
+      title: "New community",
+      answers: {
+        ideaType: "community",
+        audience: ["creators", "teams"],
+        techLevel: "fullstack",
+        features: ["auth", "chat", "notifications"],
+        northStar: "community",
+      } as Partial<GrillAnswers>,
+    },
+    {
+      label: "Commerce",
+      emoji: "🛒",
+      title: "New ecommerce idea",
+      answers: {
+        ideaType: "ecommerce",
+        audience: ["consumers"],
+        techLevel: "fullstack",
+        features: ["payments", "search", "analytics"],
+        northStar: "revenue",
+      } as Partial<GrillAnswers>,
+    },
+  ];
+
+  function startTemplate(template: (typeof templates)[number]) {
+    setIdeaTitle(template.title);
+    Object.entries(template.answers).forEach(([key, value]) =>
+      setAnswer(key as keyof GrillAnswers, value as string | string[])
+    );
+  }
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center px-4 py-10">
@@ -111,6 +169,56 @@ export default function GrillPage() {
                     color: "#e8e8ff",
                   }}
                 />
+                <div className="flex flex-wrap gap-2">
+                  {templates.map((template) => (
+                    <button
+                      type="button"
+                      key={template.label}
+                      onClick={() => startTemplate(template)}
+                      className="chip text-xs"
+                    >
+                      <span>{template.emoji}</span>
+                      {template.label} template
+                    </button>
+                  ))}
+                </div>
+                <label className="mt-2 flex flex-col gap-2">
+                  <span className="text-sm font-medium text-white">Constraints or must-avoid areas <span className="text-[#555577]">(optional)</span></span>
+                  <textarea
+                    value={answers.constraints ?? ""}
+                    onChange={(event) => setAnswer("constraints", event.target.value)}
+                    placeholder="e.g. No subscriptions, must work offline, avoid collecting personal data"
+                    rows={3}
+                    className="w-full resize-none px-4 py-3 rounded-xl text-sm outline-none"
+                    style={{
+                      background: "#11112a",
+                      border: "1px solid #2a2a4a",
+                      color: "#e8e8ff",
+                    }}
+                  />
+                </label>
+                <label className="mt-2 flex flex-col gap-2">
+                  <span className="text-sm font-medium text-white">Tags <span className="text-[#555577]">(optional)</span></span>
+                  <input
+                    value={(answers.tags ?? []).join(", ")}
+                    onChange={(event) =>
+                      setAnswer(
+                        "tags",
+                        event.target.value
+                          .split(",")
+                          .map((tag) => tag.trim())
+                          .filter(Boolean)
+                      )
+                    }
+                    placeholder="growth, mobile, b2b"
+                    className="w-full rounded-xl px-4 py-3 text-sm outline-none"
+                    style={{
+                      background: "#11112a",
+                      border: "1px solid #2a2a4a",
+                      color: "#e8e8ff",
+                    }}
+                  />
+                </label>
               </div>
             ) : (
               /* Grill question steps */

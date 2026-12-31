@@ -10,7 +10,7 @@ interface Props {
 }
 
 export default function StrandPanel({ node, onClose }: Props) {
-  const { updateNode } = useBrainStore();
+  const updateNode = useBrainStore((state) => state.updateNode);
   const [input, setInput] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -39,7 +39,13 @@ export default function StrandPanel({ node, onClose }: Props) {
           <p className="text-xs text-[#555577] uppercase tracking-wider">Notes for</p>
           <p className="text-sm font-semibold text-white truncate max-w-[200px]">{node.label}</p>
         </div>
-        <button onClick={onClose} className="text-[#555577] hover:text-white text-xl transition-colors">×</button>
+        <button
+          onClick={onClose}
+          aria-label="Close notes"
+          className="min-h-11 min-w-11 text-[#555577] hover:text-white text-xl transition-colors"
+        >
+          ×
+        </button>
       </div>
 
       {/* Comment list */}
@@ -67,12 +73,13 @@ export default function StrandPanel({ node, onClose }: Props) {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && addComment()}
           placeholder="Add a note…"
-          className="flex-1 px-3 py-2 rounded-xl text-sm outline-none"
+          className="min-h-11 flex-1 px-3 py-2 rounded-xl text-sm outline-none"
           style={{ background: "#11112a", border: "1px solid #2a2a4a", color: "#e8e8ff" }}
         />
         <button
           onClick={addComment}
-          className="px-3 py-2 rounded-xl text-sm font-semibold text-white transition-all"
+          aria-label="Add note"
+          className="min-h-11 min-w-11 px-3 py-2 rounded-xl text-sm font-semibold text-white transition-all"
           style={{ background: "linear-gradient(135deg, #7c6fff, #ff6fb0)" }}
         >
           ↑
